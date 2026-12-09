@@ -4,6 +4,35 @@ Your character shouts a random phrase you picked when you use a weapon's special
 You see it above your own head, and so does anyone in your RuneLite party who also has the plugin.
 Nobody else sees anything.
 
+## Vengeance shouts
+
+The side panel has a **Vengeance** section with three cards:
+
+- **When you cast Vengeance**
+- **When you cast Vengeance Other**
+- **When your Vengeance triggers**: replaces the normal "Taste vengeance!" above your head, for you and your party
+
+In the settings text box, use these in place of a weapon name:
+
+```
+[Vengeance] : cyan:Come at me!
+[Vengeance Other] : Go get 'em
+[Vengeance trigger] : red:shake:Taste THAT!
+```
+
+## Chat effects
+
+Shouts use the same colour and effect prefixes as in-game chat, colour first then effect:
+
+```
+red:wave:Stab stab!
+flash1:For Armadyl!
+glow2:shake:Big number incoming
+```
+
+- **Colours:** yellow (default), red, green, cyan, purple, white, flash1, flash2, flash3, glow1, glow2, glow3, rainbow
+- **Effects:** wave, wave2, shake, scroll, slide
+
 ## The side panel
 
 Click the orange speech-bubble icon in the RuneLite sidebar.
@@ -40,7 +69,8 @@ Other settings: **Display time** (in ticks), **Share with party**, **Show party 
 ## How it works
 
 - A spec is detected when your special attack energy drops. The weapon in your weapon slot at that moment picks the line.
-- The text is set only on your own client, so other players never see it.
+- The Soulreaper axe (and its (o) version) uses soul stacks instead of spec energy, so its Behead special is spotted by its animation instead.
+- The text is drawn by the plugin on your own screen only (so it can do the chat effects), so other players never see it.
 - If you're in a party (core **Party** plugin), the chosen phrase is sent to party members. Their client shows it
   above your head if you're on the same world and in view. Everyone sees the same phrase.
 

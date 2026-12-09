@@ -8,7 +8,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
@@ -22,13 +22,20 @@ import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.PluginPanel;
 
 /**
- * Side panel for adding weapons and their shouts. It edits the same list as the
+ * Side panel for adding weapons, Vengeance shouts and their phrases. It edits the same list as the
  * "Weapon shouts" box in the plugin settings, so changes in either place show in both.
  */
 class SpecShoutsPanel extends PluginPanel
 {
 	private static final Color ACTIVE_COLOR = ColorScheme.BRAND_ORANGE;
 	private static final int TEXT_WIDTH = 150;
+
+	// Fixed Vengeance cards: config key and the title shown on the card
+	private static final String[][] VENGEANCE_CARDS = {
+		{ShoutRule.VENGEANCE, "When you cast Vengeance"},
+		{ShoutRule.VENGEANCE_OTHER, "When you cast Vengeance Other"},
+		{ShoutRule.VENGEANCE_TRIGGER, "When your Vengeance triggers"},
+	};
 
 	private final SpecShoutsPlugin plugin;
 
@@ -72,20 +79,15 @@ class SpecShoutsPanel extends PluginPanel
 		top.add(leftAligned(addEquippedButton));
 		top.add(spacer(8));
 
-		JLabel addLabel = new JLabel(html("Add a weapon by name or item ID. End a name with * to match all its variants."));
-		addLabel.setFont(FontManager.getRunescapeSmallFont());
-		addLabel.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
-		top.add(leftAligned(addLabel));
+		top.add(leftAligned(smallGrey("Add a weapon by name or item ID. End a name with * to match all its variants.")));
 		top.add(spacer(2));
 
 		weaponField.addActionListener(e -> addWeaponFromField());
 		top.add(inputRow(weaponField, "Add", this::addWeaponFromField));
 		top.add(spacer(6));
 
-		JLabel hint = new JLabel(html("Click a shout to preview it above your head."));
-		hint.setFont(FontManager.getRunescapeSmallFont());
-		hint.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
-		top.add(leftAligned(hint));
+		top.add(leftAligned(smallGrey("Click a shout to preview it above your head. "
+			+ "Chat effects work like in game, e.g. red:wave:Stab stab! or flash1:Big hit")));
 
 		add(top, BorderLayout.NORTH);
 
@@ -134,30 +136,52 @@ class SpecShoutsPanel extends PluginPanel
 			equippedLabel.setForeground(ACTIVE_COLOR);
 		}
 
-		addEquippedButton.setEnabled(equippedName != null && indexOfWeapon(equippedName) == -1);
+		addEquippedButton.setEnabled(equippedName != null && indexOfKey(rules, equippedName) == -1);
 
 		listPanel.removeAll();
-		if (rules.isEmpty())
+
+		// Weapons
+		listPanel.add(sectionHeader("Weapons"));
+		boolean anyWeapons = false;
+		for (ShoutRule rule : rules)
 		{
-			JLabel empty = new JLabel(html("No weapons yet. Add one above, then give it some shouts."));
-			empty.setFont(FontManager.getRunescapeSmallFont());
-			empty.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
-			listPanel.add(leftAligned(empty));
+			if (!rule.isSpecial())
+			{
+				anyWeapons = true;
+				listPanel.add(card(rule.getWeapon(), displayName(rule.getWeapon()), rule.getPhrases(), rule == active, true));
+				listPanel.add(spacer(6));
+			}
 		}
-		for (int i = 0; i < rules.size(); i++)
+		if (!anyWeapons)
 		{
-			listPanel.add(weaponCard(i, rules.get(i) == active));
+			listPanel.add(leftAligned(smallGrey("No weapons yet. Add one above, then give it some shouts.")));
 			listPanel.add(spacer(6));
 		}
+
+		// Vengeance
+		listPanel.add(spacer(6));
+		listPanel.add(sectionHeader("Vengeance"));
+		for (String[] v : VENGEANCE_CARDS)
+		{
+			int i = indexOfKey(rules, v[0]);
+			List<String> phrases = i == -1 ? new ArrayList<>() : rules.get(i).getPhrases();
+			listPanel.add(card(v[0], v[1], phrases, false, false));
+			listPanel.add(spacer(6));
+		}
+		listPanel.add(leftAligned(smallGrey("Your trigger shout replaces \"Taste vengeance!\" for you and your party.")));
 
 		revalidate();
 		repaint();
 	}
 
-	private JPanel weaponCard(int index, boolean active)
+	/**
+	 * One card: a title, its shouts, and a box to add more.
+	 *
+	 * @param key       the entry's name in the list (weapon text, or a [Vengeance] key)
+	 * @param removable weapons can be removed as a whole; the Vengeance cards always stay
+	 */
+	private JPanel card(String key, String titleText, List<String> phrases, boolean active, boolean removable)
 	{
-		ShoutRule rule = rules.get(index);
-
 		JPanel card = new JPanel();
 		card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
 		card.setBackground(ColorScheme.DARKER_GRAY_COLOR);
@@ -166,29 +190,33 @@ class SpecShoutsPanel extends PluginPanel
 			new EmptyBorder(6, 6, 6, 6)));
 		card.setAlignmentX(LEFT_ALIGNMENT);
 
-		// Header: weapon name + delete
 		JPanel header = new JPanel(new BorderLayout(4, 0));
 		header.setOpaque(false);
-		JLabel name = new JLabel(html(rule.getWeapon().equals("*") ? "Any other weapon (*)" : rule.getWeapon()));
+		JLabel name = new JLabel(html(titleText));
 		name.setFont(FontManager.getRunescapeBoldFont());
 		name.setForeground(active ? ACTIVE_COLOR : Color.WHITE);
 		header.add(name, BorderLayout.CENTER);
-		header.add(iconButton("✕", "Remove this weapon", () ->
+		if (removable)
 		{
-			int answer = JOptionPane.showConfirmDialog(this,
-				"Remove " + rule.getWeapon() + " and all its shouts?", "Spec Shouts",
-				JOptionPane.YES_NO_OPTION);
-			if (answer == JOptionPane.YES_OPTION)
+			header.add(iconButton("✕", "Remove this weapon", () ->
 			{
-				edit(list -> list.remove(index));
-			}
-		}), BorderLayout.EAST);
+				int answer = JOptionPane.showConfirmDialog(this,
+					"Remove " + titleText + " and all its shouts?", "Spec Shouts", JOptionPane.YES_NO_OPTION);
+				if (answer == JOptionPane.YES_OPTION)
+				{
+					changePhrases(key, list -> new ArrayList<>());
+				}
+			}), BorderLayout.EAST);
+		}
 		header.setAlignmentX(LEFT_ALIGNMENT);
 		card.add(header);
 		card.add(spacer(4));
 
-		// Shouts
-		List<String> phrases = rule.getPhrases();
+		if (phrases.isEmpty())
+		{
+			card.add(leftAligned(smallGrey("No shouts yet.")));
+		}
+
 		for (int p = 0; p < phrases.size(); p++)
 		{
 			final int phraseIndex = p;
@@ -198,9 +226,9 @@ class SpecShoutsPanel extends PluginPanel
 			row.setOpaque(false);
 			row.setBorder(new EmptyBorder(2, 0, 2, 0));
 
-			JLabel text = new JLabel(html("“" + phrase + "”"));
+			ShoutStyle style = ShoutStyle.parse(phrase);
+			JLabel text = new JLabel(styledHtml(style, effectLabel(style)));
 			text.setFont(FontManager.getRunescapeSmallFont());
-			text.setForeground(ColorScheme.TEXT_COLOR);
 			text.setToolTipText("Click to preview above your head");
 			text.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 			text.addMouseListener(new MouseAdapter()
@@ -212,27 +240,21 @@ class SpecShoutsPanel extends PluginPanel
 				}
 			});
 			row.add(text, BorderLayout.CENTER);
-			row.add(iconButton("✕", "Remove this shout", () -> editOrCancel(list ->
+			row.add(iconButton("✕", "Remove this shout", () -> changePhrases(key, list ->
 			{
-				List<String> updated = new ArrayList<>(list.get(index).getPhrases());
-				updated.remove(phraseIndex);
-				if (updated.isEmpty())
+				list.remove(phraseIndex);
+				if (list.isEmpty() && removable)
 				{
 					// A weapon needs at least one shout; ask before dropping the weapon too
 					int answer = JOptionPane.showConfirmDialog(this,
-						"That was the last shout. Remove " + rule.getWeapon() + " too?", "Spec Shouts",
+						"That was the last shout. Remove " + titleText + " too?", "Spec Shouts",
 						JOptionPane.YES_NO_OPTION);
 					if (answer != JOptionPane.YES_OPTION)
 					{
-						return false;
+						return null;
 					}
-					list.remove(index);
 				}
-				else
-				{
-					list.set(index, rebuild(list.get(index).getWeapon(), updated));
-				}
-				return true;
+				return list;
 			})), BorderLayout.EAST);
 			row.setAlignmentX(LEFT_ALIGNMENT);
 			card.add(row);
@@ -244,16 +266,14 @@ class SpecShoutsPanel extends PluginPanel
 		Runnable addPhrase = () ->
 		{
 			String phrase = ShoutRule.cleanPhrase(phraseField.getText());
-			if (phrase.isEmpty())
+			if (!phrase.isEmpty())
 			{
-				return;
+				changePhrases(key, list ->
+				{
+					list.add(phrase);
+					return list;
+				});
 			}
-			edit(list ->
-			{
-				List<String> updated = new ArrayList<>(list.get(index).getPhrases());
-				updated.add(phrase);
-				list.set(index, rebuild(list.get(index).getWeapon(), updated));
-			});
 		};
 		phraseField.addActionListener(e -> addPhrase.run());
 		phraseField.setToolTipText("Type a shout and press Enter");
@@ -274,7 +294,13 @@ class SpecShoutsPanel extends PluginPanel
 
 	private void addWeapon(String weapon)
 	{
-		if (indexOfWeapon(weapon) != -1)
+		if (weapon.startsWith("["))
+		{
+			JOptionPane.showMessageDialog(this, "Weapon names can't start with [", "Spec Shouts",
+				JOptionPane.INFORMATION_MESSAGE);
+			return;
+		}
+		if (indexOfKey(rules, weapon) != -1)
 		{
 			JOptionPane.showMessageDialog(this, weapon + " is already in the list.", "Spec Shouts",
 				JOptionPane.INFORMATION_MESSAGE);
@@ -288,29 +314,67 @@ class SpecShoutsPanel extends PluginPanel
 			return; // cancelled; a weapon with no shouts wouldn't do anything
 		}
 
-		List<String> phrases = new ArrayList<>();
-		phrases.add(ShoutRule.cleanPhrase(shout));
-		ShoutRule rule = rebuild(weapon, phrases);
-		if (rule != null)
+		String phrase = ShoutRule.cleanPhrase(shout);
+		changePhrases(weapon, list ->
 		{
-			// Specific weapons go above any catch-all "*" line so they still win
-			edit(list ->
-			{
-				int insertAt = list.size();
-				while (insertAt > 0 && list.get(insertAt - 1).getWeapon().equals("*"))
-				{
-					insertAt--;
-				}
-				list.add(insertAt, rule);
-			});
-		}
+			list.add(phrase);
+			return list;
+		});
 	}
 
-	private int indexOfWeapon(String weapon)
+	/**
+	 * Changes the shouts of one entry and saves. Creates the entry if it's new, removes it if it ends up
+	 * with no shouts. The change function can return null to cancel.
+	 */
+	private void changePhrases(String key, UnaryOperator<List<String>> change)
 	{
-		for (int i = 0; i < rules.size(); i++)
+		List<ShoutRule> copy = new ArrayList<>(rules);
+		int index = indexOfKey(copy, key);
+		List<String> phrases = index == -1 ? new ArrayList<>() : new ArrayList<>(copy.get(index).getPhrases());
+
+		List<String> updated = change.apply(phrases);
+		if (updated == null)
 		{
-			if (rules.get(i).getWeapon().equalsIgnoreCase(weapon.trim()))
+			return;
+		}
+
+		if (updated.isEmpty())
+		{
+			if (index != -1)
+			{
+				copy.remove(index);
+			}
+		}
+		else
+		{
+			ShoutRule rule = ShoutRule.parse(ShoutRule.toLine(key, updated));
+			if (rule == null)
+			{
+				return;
+			}
+			if (index != -1)
+			{
+				copy.set(index, rule);
+			}
+			else if (rule.isSpecial())
+			{
+				copy.add(rule);
+			}
+			else
+			{
+				// New weapons go above any catch-all "*" line so they still win
+				int insertAt = indexOfKey(copy, "*");
+				copy.add(insertAt == -1 ? copy.size() : insertAt, rule);
+			}
+		}
+		plugin.saveRules(copy);
+	}
+
+	private static int indexOfKey(List<ShoutRule> list, String key)
+	{
+		for (int i = 0; i < list.size(); i++)
+		{
+			if (list.get(i).isKey(key.trim()))
 			{
 				return i;
 			}
@@ -318,36 +382,30 @@ class SpecShoutsPanel extends PluginPanel
 		return -1;
 	}
 
-	private static ShoutRule rebuild(String weapon, List<String> phrases)
+	private static String displayName(String weapon)
 	{
-		return ShoutRule.parse(ShoutRule.toLine(weapon, phrases));
-	}
-
-	private interface Edit
-	{
-		/** @return false to cancel */
-		boolean apply(List<ShoutRule> list);
-	}
-
-	private void edit(Consumer<List<ShoutRule>> change)
-	{
-		editOrCancel(list ->
-		{
-			change.accept(list);
-			return true;
-		});
-	}
-
-	private void editOrCancel(Edit change)
-	{
-		List<ShoutRule> copy = new ArrayList<>(rules);
-		if (change.apply(copy))
-		{
-			plugin.saveRules(copy);
-		}
+		return weapon.equals("*") ? "Any other weapon (*)" : weapon;
 	}
 
 	// ---- small UI helpers ----
+
+	private static JPanel sectionHeader(String text)
+	{
+		JLabel label = new JLabel(text.toUpperCase());
+		label.setFont(FontManager.getRunescapeSmallFont());
+		label.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		JPanel p = leftAligned(label);
+		p.setBorder(new EmptyBorder(0, 0, 4, 0));
+		return p;
+	}
+
+	private static JLabel smallGrey(String text)
+	{
+		JLabel label = new JLabel(html(text));
+		label.setFont(FontManager.getRunescapeSmallFont());
+		label.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+		return label;
+	}
 
 	private static JPanel inputRow(JTextField field, String buttonText, Runnable onClick)
 	{
@@ -412,10 +470,51 @@ class SpecShoutsPanel extends PluginPanel
 		return p;
 	}
 
+	/** Shout text in its own colour, with the effect names in grey after it. */
+	private static String styledHtml(ShoutStyle style, String effects)
+	{
+		Color c = style.previewColor();
+		String hex = String.format("%02x%02x%02x", c.getRed(), c.getGreen(), c.getBlue());
+		String body = "<font color='#" + hex + "'>“" + escape(style.text) + "”</font>";
+		if (!effects.isEmpty())
+		{
+			body += " <font color='#a5a5a5'>" + effects + "</font>";
+		}
+		return "<html><body style='width:" + TEXT_WIDTH + "px'>" + body + "</body></html>";
+	}
+
+	private static String effectLabel(ShoutStyle style)
+	{
+		List<String> parts = new ArrayList<>();
+		switch (style.color)
+		{
+			case FLASH1:
+			case FLASH2:
+			case FLASH3:
+			case GLOW1:
+			case GLOW2:
+			case GLOW3:
+			case RAINBOW:
+				parts.add(style.color.name().toLowerCase());
+				break;
+			default:
+				break;
+		}
+		if (style.motion != ShoutStyle.MotionEffect.NONE)
+		{
+			parts.add(style.motion.name().toLowerCase());
+		}
+		return String.join(" · ", parts);
+	}
+
+	private static String escape(String text)
+	{
+		return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+	}
+
 	/** Wraps user text so long names/shouts wrap instead of being cut off. */
 	private static String html(String text)
 	{
-		String escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
-		return "<html><body style='width:" + TEXT_WIDTH + "px'>" + escaped + "</body></html>";
+		return "<html><body style='width:" + TEXT_WIDTH + "px'>" + escape(text) + "</body></html>";
 	}
 }

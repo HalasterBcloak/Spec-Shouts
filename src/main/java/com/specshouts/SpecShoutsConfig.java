@@ -18,14 +18,15 @@ public interface SpecShoutsConfig extends Config
 		description = "One weapon per line:  Weapon name : phrase | phrase | phrase. "
 			+ "Weapon can be its exact name, an item ID, or a name ending in * to match variants "
 			+ "(e.g. Dragon dagger*). A line starting with * on its own matches any weapon. "
-			+ "Lines starting with # are ignored.",
+			+ "Lines starting with # are ignored. Chat effects work like in game, e.g. red:wave:Stab stab! "
+			+ "Use [Vengeance], [Vengeance Other] or [Vengeance trigger] in place of a weapon for Vengeance shouts.",
 		position = 0
 	)
 	default String shouts()
 	{
 		return "# Weapon : phrase | phrase | phrase\n"
-			+ "Dragon dagger* : Stab stab! | Double trouble!\n"
-			+ "Armadyl godsword : For Armadyl! | Big number incoming";
+			+ "Dragon dagger* : red:wave:Stab stab! | Double trouble!\n"
+			+ "Armadyl godsword : flash1:For Armadyl! | glow1:shake:Big number incoming";
 	}
 
 	@Range(min = 1, max = 20)
@@ -38,7 +39,7 @@ public interface SpecShoutsConfig extends Config
 	)
 	default int durationTicks()
 	{
-		return 4;
+		return 5;
 	}
 
 	@ConfigItem(

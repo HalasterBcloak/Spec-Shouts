@@ -12,6 +12,11 @@ class ShoutRule
 {
 	static final int MAX_PHRASE_LENGTH = 80;
 
+	// Special entries that aren't weapons
+	static final String VENGEANCE = "[Vengeance]";
+	static final String VENGEANCE_OTHER = "[Vengeance Other]";
+	static final String VENGEANCE_TRIGGER = "[Vengeance trigger]";
+
 	private final String weapon;    // as the user typed it, e.g. "Dragon dagger*"
 	private final String name;      // lower-case name, or prefix when wildcard
 	private final boolean wildcard; // name ended in *
@@ -38,8 +43,24 @@ class ShoutRule
 		return phrases;
 	}
 
+	/** True for the [Vengeance] style entries, which never match a weapon. */
+	boolean isSpecial()
+	{
+		return weapon.startsWith("[") && weapon.endsWith("]");
+	}
+
+	boolean isKey(String key)
+	{
+		return weapon.equalsIgnoreCase(key);
+	}
+
 	boolean matches(int weaponId, String weaponName)
 	{
+		if (isSpecial())
+		{
+			return false;
+		}
+
 		if (itemId != -1)
 		{
 			return itemId == weaponId;

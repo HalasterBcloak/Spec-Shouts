@@ -15,4 +15,6 @@ public class SpecShoutMessage extends PartyMemberMessage
 	String text;
 	int world;
 	int playerIndex;
+	/** True for a Vengeance trigger shout, so receivers hide the normal "Taste vengeance!" */
+	boolean replacesVengeance;
 }
