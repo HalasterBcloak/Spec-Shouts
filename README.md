@@ -1,6 +1,9 @@
-# Spec Shouts
+# Battle Shouts
 
-Your character shouts a random phrase you picked when you use a weapon's special attack.
+*(Previously called Spec Shouts.)*
+
+Your character shouts a random phrase you picked when you use a weapon's special attack, cast Vengeance,
+Lunar or Arceuus spells, or die.
 You see it above your own head, and so does anyone in your RuneLite party who also has the plugin.
 Nobody else sees anything.
 
@@ -19,6 +22,26 @@ In the settings text box, use these in place of a weapon name:
 [Vengeance Other] : Go get 'em
 [Vengeance trigger] : red:shake:Taste THAT!
 ```
+
+## Lunar spell shouts
+
+The side panel's **Lunar spells** section has cards for **Cure Me**, **Heal Other**, **Cure Other** and **Humidify**.
+In the settings text box, use `[Cure Me]`, `[Heal Other]`, `[Cure Other]` or `[Humidify]` in place of a weapon.
+
+- Humidify is spotted by its own casting animation, so it works anywhere you cast it.
+- Cure Me, Heal Other and Cure Other share a casting animation, so the plugin remembers which one you clicked
+  and shouts when the Magic XP for it arrives (within 10 ticks, to allow walking to a party member).
+  A cast that fails, like Cure Me when you're not poisoned, gives no XP and doesn't shout.
+
+## Arceuus spell shouts
+
+The side panel's **Arceuus spells** section has cards for summoning a **thrall** (any of the nine Resurrect spells),
+**Death Charge** and **Mark of Darkness**. In the settings text box, use `[Thrall]`, `[Death Charge]` or `[Mark of Darkness]`.
+
+## Death shouts
+
+The side panel's **Death** section has a **When you die** card. One of its shouts is picked when you die,
+and your party sees it too. In the settings text box, use `[Death] : phrase | phrase`.
 
 ## Chat effects
 
@@ -42,6 +65,9 @@ Click the orange speech-bubble icon in the RuneLite sidebar.
 - Or type a weapon name / item ID and press **Add**. It asks for the first shout.
 - Type in a card's box and press Enter (or **+**) to add a shout. **✕** removes a shout or a weapon.
 - Click a shout to preview it above your head without using a spec.
+
+Click a section header (Weapons, Vengeance, Lunar spells, Arceuus spells, Death) to fold it up, or use **Expand all / Collapse all**.
+Each header shows how many shouts are inside, and the plugin remembers which sections you folded.
 
 The panel and the settings box edit the same list, so changes in one show up in the other.
 (Saving from the panel rewrites the settings box, so any `#` comment lines you added there are dropped.)

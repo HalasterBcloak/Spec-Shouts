@@ -5,7 +5,7 @@ import lombok.Value;
 import net.runelite.client.party.messages.PartyMemberMessage;
 
 /**
- * Sent to party members when you use a special attack, so they can show
+ * Sent to party members when you shout (spec, spell, death...), so they can show
  * the same phrase above your head on their client.
  */
 @Value

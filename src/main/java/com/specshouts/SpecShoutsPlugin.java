@@ -6,23 +6,30 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import javax.swing.SwingUtilities;
 import javax.inject.Inject;
+import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.EquipmentInventorySlot;
 import net.runelite.api.GameState;
 import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
 import net.runelite.api.Player;
+import net.runelite.api.Skill;
+import net.runelite.api.events.ActorDeath;
 import net.runelite.api.events.AnimationChanged;
+import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.ItemContainerChanged;
+import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.OverheadTextChanged;
+import net.runelite.api.events.StatChanged;
 import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.gameval.AnimationID;
 import net.runelite.api.gameval.InventoryID;
@@ -44,9 +51,9 @@ import net.runelite.client.util.ImageUtil;
 import net.runelite.client.util.Text;
 
 @PluginDescriptor(
-	name = "Spec Shouts",
-	description = "Shout a random custom phrase when you use a weapon's special attack",
-	tags = {"special", "attack", "spec", "shout", "overhead", "text", "party"}
+	name = "Battle Shouts",
+	description = "Shout custom phrases above your head on specs, Vengeance, Lunar and Arceuus spells, and deaths",
+	tags = {"special", "attack", "spec", "shout", "overhead", "text", "party", "vengeance", "lunar", "arceuus", "thrall", "battle"}
 )
 public class SpecShoutsPlugin extends Plugin
 {
@@ -128,6 +135,21 @@ public class SpecShoutsPlugin extends Plugin
 	private int vengActiveStartTick = -1;
 	private boolean loggingIn = true;
 	private int ignoreVengUntilTick = -1;
+	// Lunar spells that share a casting animation: remember which one was clicked, then wait for its Magic XP
+	private static final Map<String, String> XP_CONFIRMED_SPELLS = Map.of(
+		"cure me", ShoutRule.CURE_ME,
+		"heal other", ShoutRule.HEAL_OTHER,
+		"cure other", ShoutRule.CURE_OTHER
+	);
+	// Long enough to walk over to a party member for Heal Other / Cure Other
+	private static final int SPELL_CONFIRM_TICKS = 10;
+	private String pendingSpell;
+	private int pendingSpellUntilTick = -1;
+	private int lastMagicXp = -1;
+
+	// Arceuus: Death Charge is spotted by its cooldown starting; thralls and Mark of Darkness by their game messages
+	private int lastDeathChargeCooldown;
+
 	// Party members whose "Taste vengeance!" should be hidden because they sent a custom one
 	private final Map<Player, Integer> hideVengeanceUntil = new HashMap<>();
 	private String lastPhrase;
@@ -147,7 +169,7 @@ public class SpecShoutsPlugin extends Plugin
 
 		panel = new SpecShoutsPanel(this);
 		navButton = NavigationButton.builder()
-			.tooltip("Spec Shouts")
+			.tooltip("Battle Shouts")
 			.icon(ImageUtil.loadImageResource(SpecShoutsPlugin.class, "icon.png"))
 			.priority(8)
 			.panel(panel)
@@ -241,6 +263,43 @@ public class SpecShoutsPlugin extends Plugin
 		configManager.setConfiguration(SpecShoutsConfig.GROUP, SpecShoutsConfig.SHOUTS_KEY, text.toString());
 	}
 
+	private static final String COLLAPSED_KEY = "collapsedSections";
+
+	boolean isSectionCollapsed(String section)
+	{
+		return collapsedSections().contains(section);
+	}
+
+	/**
+	 * Saves which side panel sections are folded, so they stay that way next time.
+	 */
+	void setSectionCollapsed(String section, boolean collapsed)
+	{
+		java.util.Set<String> sections = collapsedSections();
+		if (collapsed ? sections.add(section) : sections.remove(section))
+		{
+			configManager.setConfiguration(SpecShoutsConfig.GROUP, COLLAPSED_KEY, String.join(",", sections));
+		}
+		refreshPanel();
+	}
+
+	private java.util.Set<String> collapsedSections()
+	{
+		java.util.Set<String> sections = new java.util.LinkedHashSet<>();
+		String saved = configManager.getConfiguration(SpecShoutsConfig.GROUP, COLLAPSED_KEY);
+		if (saved != null)
+		{
+			for (String s : saved.split(","))
+			{
+				if (!s.trim().isEmpty())
+				{
+					sections.add(s.trim());
+				}
+			}
+		}
+		return sections;
+	}
+
 	/**
 	 * Shows a shout above your own head without using a spec, from clicking it in the panel.
 	 */
@@ -267,9 +326,12 @@ public class SpecShoutsPlugin extends Plugin
 			hideVengeanceUntil.clear();
 			lastVengCooldown = 0;
 			lastVengActive = 0;
+			lastDeathChargeCooldown = 0;
 			vengCooldownStartTick = -1;
 			vengActiveStartTick = -1;
 			loggingIn = true;
+			pendingSpell = null;
+			lastMagicXp = -1;
 		}
 		else if (state == GameState.LOGGED_IN && loggingIn)
 		{
@@ -286,6 +348,18 @@ public class SpecShoutsPlugin extends Plugin
 		if (varbit == VarbitID.VENGEANCE_TIMELIMIT || varbit == VarbitID.VENGEANCE_REBOUND)
 		{
 			onVengeanceVarbit(varbit, event.getValue());
+			return;
+		}
+
+		if (varbit == VarbitID.ARCEUUS_DEATH_CHARGE_COOLDOWN)
+		{
+			int value = event.getValue();
+			// Same login guard as Vengeance: a cooldown restored at login isn't a cast
+			if (value == 1 && lastDeathChargeCooldown == 0 && client.getTickCount() > ignoreVengUntilTick)
+			{
+				shoutFor(ShoutRule.DEATH_CHARGE);
+			}
+			lastDeathChargeCooldown = value;
 			return;
 		}
 
@@ -309,9 +383,63 @@ public class SpecShoutsPlugin extends Plugin
 	public void onAnimationChanged(AnimationChanged event)
 	{
 		Player local = client.getLocalPlayer();
-		if (local != null && event.getActor() == local && NO_ENERGY_SPEC_ANIMATIONS.contains(local.getAnimation()))
+		if (local == null || event.getActor() != local)
+		{
+			return;
+		}
+
+		int animation = local.getAnimation();
+		if (NO_ENERGY_SPEC_ANIMATIONS.contains(animation))
 		{
 			onSpecialAttack();
+		}
+		else if (animation == AnimationID.DREAM_PLAYER_HUMIDIFY_SPELL)
+		{
+			// Humidify has its own animation, so this works anywhere, including dousing Olm's fire wall
+			shoutFor(ShoutRule.HUMIDIFY);
+		}
+	}
+
+	// ---- Cure Me / Heal Other / Cure Other ----
+
+	@Subscribe
+	public void onMenuOptionClicked(MenuOptionClicked event)
+	{
+		if (!"cast".equalsIgnoreCase(Text.removeTags(event.getMenuOption()).trim()))
+		{
+			return;
+		}
+
+		// Target looks like "Heal Other" when picking the spell, or "Heal Other -> Name" when casting it
+		String target = Text.removeTags(event.getMenuTarget());
+		int arrow = target.indexOf("->");
+		String spell = (arrow == -1 ? target : target.substring(0, arrow)).trim().toLowerCase(Locale.ROOT);
+
+		String key = XP_CONFIRMED_SPELLS.get(spell);
+		if (key != null)
+		{
+			pendingSpell = key;
+			pendingSpellUntilTick = client.getTickCount() + SPELL_CONFIRM_TICKS;
+		}
+	}
+
+	@Subscribe
+	public void onStatChanged(StatChanged event)
+	{
+		if (event.getSkill() != Skill.MAGIC)
+		{
+			return;
+		}
+
+		int xp = event.getXp();
+		boolean gained = lastMagicXp != -1 && xp > lastMagicXp;
+		lastMagicXp = xp;
+
+		if (gained && pendingSpell != null && client.getTickCount() <= pendingSpellUntilTick)
+		{
+			String key = pendingSpell;
+			pendingSpell = null;
+			shoutFor(key);
 		}
 	}
 
@@ -422,6 +550,35 @@ public class SpecShoutsPlugin extends Plugin
 		if (local != null && rule != null)
 		{
 			shout(local, rule, false);
+		}
+	}
+
+	@Subscribe
+	public void onChatMessage(ChatMessage event)
+	{
+		// Only real game messages, so nobody can set it off by typing the same words in chat
+		if (event.getType() != ChatMessageType.GAMEMESSAGE && event.getType() != ChatMessageType.SPAM)
+		{
+			return;
+		}
+
+		String message = Text.removeTags(event.getMessage()).trim();
+		if (message.startsWith("You resurrect a ") && message.endsWith(" thrall."))
+		{
+			shoutFor(ShoutRule.THRALL);
+		}
+		else if (message.equals("You have placed a Mark of Darkness upon yourself."))
+		{
+			shoutFor(ShoutRule.MARK_OF_DARKNESS);
+		}
+	}
+
+	@Subscribe
+	public void onActorDeath(ActorDeath event)
+	{
+		if (event.getActor() == client.getLocalPlayer())
+		{
+			shoutFor(ShoutRule.DEATH);
 		}
 	}
 

@@ -16,6 +16,14 @@ class ShoutRule
 	static final String VENGEANCE = "[Vengeance]";
 	static final String VENGEANCE_OTHER = "[Vengeance Other]";
 	static final String VENGEANCE_TRIGGER = "[Vengeance trigger]";
+	static final String DEATH = "[Death]";
+	static final String CURE_ME = "[Cure Me]";
+	static final String HEAL_OTHER = "[Heal Other]";
+	static final String CURE_OTHER = "[Cure Other]";
+	static final String HUMIDIFY = "[Humidify]";
+	static final String THRALL = "[Thrall]";
+	static final String DEATH_CHARGE = "[Death Charge]";
+	static final String MARK_OF_DARKNESS = "[Mark of Darkness]";
 
 	private final String weapon;    // as the user typed it, e.g. "Dragon dagger*"
 	private final String name;      // lower-case name, or prefix when wildcard

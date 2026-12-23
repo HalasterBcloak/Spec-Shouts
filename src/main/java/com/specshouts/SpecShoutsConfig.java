@@ -19,7 +19,8 @@ public interface SpecShoutsConfig extends Config
 			+ "Weapon can be its exact name, an item ID, or a name ending in * to match variants "
 			+ "(e.g. Dragon dagger*). A line starting with * on its own matches any weapon. "
 			+ "Lines starting with # are ignored. Chat effects work like in game, e.g. red:wave:Stab stab! "
-			+ "Use [Vengeance], [Vengeance Other] or [Vengeance trigger] in place of a weapon for Vengeance shouts.",
+			+ "In place of a weapon you can use [Vengeance], [Vengeance Other], [Vengeance trigger], [Death], "
+			+ "[Cure Me], [Heal Other], [Cure Other], [Humidify], [Thrall], [Death Charge] or [Mark of Darkness].",
 		position = 0
 	)
 	default String shouts()
